@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MovieLens Analytics System</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Plotly.js for Charts -->
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .fade-in { animation: fadeIn 0.3s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        .loader { border: 4px solid #f3f3f3; border-top: 4px solid #4f46e5; border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        /* Toast Notification Styles */
+        #toast-container {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            z-index: 5000;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .toast {
+            min-width: 250px;
+            padding: 16px;
+            border-radius: 8px;
+            background: white;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            animation: slideIn 0.3s ease-out forwards;
+            border-left: 4px solid #4f46e5;
+        }
+        .toast.error { border-left-color: #ef4444; }
+        .toast.success { border-left-color: #10b981; }
+        @keyframes slideIn {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+        @keyframes fadeOut {
+            to { transform: translateX(100%); opacity: 0; }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 h-screen overflow-hidden flex flex-col">
+
+    <div id="app" class="h-full w-full"></div>
+    <div id="toast-container"></div>
+
+    <script>
+        // --- TOAST NOTIFICATION SYSTEM ---
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = `toast ${type}`;
+            
+            let icon = '<i data-lucide="info" class="w-5 h-5 text-indigo-500"></i>';
+            if (type === 'error') icon = '<i data-lucide="alert-circle" class="w-5 h-5 text-red-500"></i>';
+            if (type === 'success') icon = '<i data-lucide="check-circle" class="w-5 h-5 text-green-500"></i>';
+
+            toast.innerHTML = `${icon}<span class="text-sm font-medium text-slate-700">${message}</span>`;
+            container.appendChild(toast);
+            lucide.createIcons();
+
+            setTimeout(() => {
+                toast.style.animation = 'fadeOut 0.3s ease-in forwards';
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        // --- 1. LARGE DATASET FOR DEMO / FALLBACK ---
+        // This will be used if the backend server (python script) is not running
+        const DEMO_DATA = [
+            // --- HOLLYWOOD ---
+            { id: 1, title: "Toy Story (1995)", genres: "Animation|Comedy", category: "Hollywood", avg_rating: 4.5, rating_count: 300, std_dev: 0.8, user_rating: null },
+            { id: 296, title: "Pulp Fiction (1994)", genres: "Crime|Drama", category: "Hollywood", avg_rating: 4.8, rating_count: 500, std_dev: 0.9, user_rating: null },
+            { id: 318, title: "Shawshank Redemption (1994)", genres: "Crime|Drama", category: "Hollywood", avg_rating: 4.9, rating_count: 600, std_dev: 0.4, user_rating: null },
+            { id: 356, title: "Forrest Gump (1994)", genres: "Drama|Romance", category: "Hollywood", avg_rating: 4.6, rating_count: 450, std_dev: 0.7, user_rating: null },
+            { id: 858, title: "The Godfather (1972)", genres: "Crime|Drama", category: "Hollywood", avg_rating: 4.9, rating_count: 550, std_dev: 0.5, user_rating: null },
+            { id: 2571, title: "The Matrix (1999)", genres: "Action|Sci-Fi", category: "Hollywood", avg_rating: 4.7, rating_count: 480, std_dev: 0.6, user_rating: null },
+            { id: 101, title: "The Dark Knight (2008)", genres: "Action|Crime|Thriller", category: "Hollywood", avg_rating: 4.85, rating_count: 700, std_dev: 0.4, user_rating: null },
+            { id: 102, title: "Inception (2010)", genres: "Action|Sci-Fi|Thriller", category: "Hollywood", avg_rating: 4.65, rating_count: 650, std_dev: 0.7, user_rating: null },
+            { id: 103, title: "Fight Club (1999)", genres: "Drama", category: "Hollywood", avg_rating: 4.75, rating_count: 580, std_dev: 0.8, user_rating: null },
+            { id: 104, title: "Interstellar (2014)", genres: "Adventure|Drama|Sci-Fi", category: "Hollywood", avg_rating: 4.6, rating_count: 620, std_dev: 0.6, user_rating: null },
+            { id: 105, title: "Avengers: Endgame (2019)", genres: "Action|Adventure|Sci-Fi", category: "Hollywood", avg_rating: 4.5, rating_count: 800, std_dev: 0.9, user_rating: null },
+            { id: 106, title: "The Lion King (1994)", genres: "Animation|Adventure|Drama", category: "Hollywood", avg_rating: 4.7, rating_count: 540, std_dev: 0.5, user_rating: null },
+            { id: 107, title: "Back to the Future (1985)", genres: "Adventure|Comedy|Sci-Fi", category: "Hollywood", avg_rating: 4.5, rating_count: 460, std_dev: 0.6, user_rating: null },
+            { id: 108, title: "Terminator 2: Judgment Day (1991)", genres: "Action|Sci-Fi", category: "Hollywood", avg_rating: 4.6, rating_count: 430, std_dev: 0.6, user_rating: null },
+            { id: 109, title: "Psycho (1960)", genres: "Horror|Thriller", category: "Hollywood", avg_rating: 4.7, rating_count: 410, std_dev: 0.5, user_rating: null },
+            { id: 110, title: "The Shining (1980)", genres: "Horror|Thriller", category: "Hollywood", avg_rating: 4.6, rating_count: 430, std_dev: 0.6, user_rating: null },
+            { id: 111, title: "Alien (1979)", genres: "Horror|Sci-Fi", category: "Hollywood", avg_rating: 4.5, rating_count: 400, std_dev: 0.7, user_rating: null },
+            { id: 112, title: "WALL·E (2008)", genres: "Animation|Adventure|Sci-Fi", category: "Hollywood", avg_rating: 4.6, rating_count: 380, std_dev: 0.5, user_rating: null },
+            { id: 113, title: "The Truman Show (1998)", genres: "Comedy|Drama|Sci-Fi", category: "Hollywood", avg_rating: 4.4, rating_count: 350, std_dev: 0.6, user_rating: null },
+            { id: 114, title: "Casablanca (1942)", genres: "Drama|Romance|War", category: "Hollywood", avg_rating: 4.8, rating_count: 280, std_dev: 0.4, user_rating: null },
+            { id: 115, title: "Citizen Kane (1941)", genres: "Drama|Mystery", category: "Hollywood", avg_rating: 4.7, rating_count: 260, std_dev: 0.5, user_rating: null },
+            
+            // --- BOLLYWOOD ---
+            { id: 5001, title: "3 Idiots (2009)", genres: "Comedy|Drama", category: "Bollywood", avg_rating: 4.7, rating_count: 350, std_dev: 0.5, user_rating: null },
+            { id: 5002, title: "Dangal (2016)", genres: "Action|Biography|Drama", category: "Bollywood", avg_rating: 4.8, rating_count: 320, std_dev: 0.4, user_rating: null },
+            { id: 5003, title: "Lagaan (2001)", genres: "Drama|Musical|Sport", category: "Bollywood", avg_rating: 4.5, rating_count: 280, std_dev: 0.6, user_rating: null },
+            { id: 5004, title: "Sholay (1975)", genres: "Action|Adventure", category: "Bollywood", avg_rating: 4.6, rating_count: 310, std_dev: 0.7, user_rating: null },
+            { id: 5006, title: "Dilwale Dulhania Le Jayenge (1995)", genres: "Drama|Romance", category: "Bollywood", avg_rating: 4.5, rating_count: 400, std_dev: 0.8, user_rating: null },
+            { id: 5013, title: "Andhadhun (2018)", genres: "Crime|Thriller|Mystery", category: "Bollywood", avg_rating: 4.7, rating_count: 290, std_dev: 0.5, user_rating: null },
+            { id: 5014, title: "Drishyam (2015)", genres: "Crime|Drama|Thriller", category: "Bollywood", avg_rating: 4.6, rating_count: 300, std_dev: 0.5, user_rating: null },
+            { id: 5015, title: "Mughal-e-Azam (1960)", genres: "Drama|Romance|War", category: "Bollywood", avg_rating: 4.8, rating_count: 200, std_dev: 0.4, user_rating: null },
+            { id: 5016, title: "Mother India (1957)", genres: "Drama|Musical", category: "Bollywood", avg_rating: 4.7, rating_count: 180, std_dev: 0.5, user_rating: null },
+            { id: 5017, title: "Guide (1965)", genres: "Drama|Musical|Romance", category: "Bollywood", avg_rating: 4.6, rating_count: 150, std_dev: 0.6, user_rating: null },
+            { id: 5018, title: "Anand (1971)", genres: "Drama|Musical", category: "Bollywood", avg_rating: 4.8, rating_count: 220, std_dev: 0.4, user_rating: null },
+            { id: 5019, title: "Deewaar (1975)", genres: "Action|Crime|Drama", category: "Bollywood", avg_rating: 4.5, rating_count: 240, std_dev: 0.7, user_rating: null },
+            { id: 5020, title: "Zindagi Na Milegi Dobara (2011)", genres: "Comedy|Drama", category: "Bollywood", avg_rating: 4.4, rating_count: 310, std_dev: 0.5, user_rating: null },
+            { id: 5021, title: "Queen (2013)", genres: "Adventure|Comedy|Drama", category: "Bollywood", avg_rating: 4.6, rating_count: 280, std_dev: 0.5, user_rating: null },
+            { id: 5022, title: "Barfi! (2012)", genres: "Comedy|Drama|Romance", category: "Bollywood", avg_rating: 4.5, rating_count: 260, std_dev: 0.6, user_rating: null },
+            { id: 5023, title: "Bajrangi Bhaijaan (2015)", genres: "Action|Comedy|Drama", category: "Bollywood", avg_rating: 4.3, rating_count: 350, std_dev: 0.8, user_rating: null },
+            { id: 5024, title: "Gangs of Wasseypur (2012)", genres: "Action|Crime|Drama", category: "Bollywood", avg_rating: 4.7, rating_count: 270, std_dev: 0.6, user_rating: null },
+            
+            // --- WORLD CINEMA ---
+            { id: 1002, title: "Parasite (2019)", genres: "Comedy|Thriller", category: "World Cinema", avg_rating: 4.9, rating_count: 550, std_dev: 0.4, user_rating: null },
+            { id: 7001, title: "Seven Samurai (1954)", genres: "Action|Adventure|Drama", category: "World Cinema", avg_rating: 4.9, rating_count: 400, std_dev: 0.3, user_rating: null },
+            { id: 7002, title: "City of God (2002)", genres: "Crime|Drama", category: "World Cinema", avg_rating: 4.8, rating_count: 450, std_dev: 0.5, user_rating: null },
+            { id: 7003, title: "Life Is Beautiful (1997)", genres: "Comedy|Drama|War", category: "World Cinema", avg_rating: 4.7, rating_count: 420, std_dev: 0.6, user_rating: null },
+            { id: 7004, title: "Pan's Labyrinth (2006)", genres: "Drama|Fantasy|War", category: "World Cinema", avg_rating: 4.6, rating_count: 390, std_dev: 0.7, user_rating: null },
+            { id: 7005, title: "Oldboy (2003)", genres: "Action|Drama|Mystery", category: "World Cinema", avg_rating: 4.7, rating_count: 360, std_dev: 0.8, user_rating: null },
+            { id: 7006, title: "Cinema Paradiso (1988)", genres: "Drama|Romance", category: "World Cinema", avg_rating: 4.6, rating_count: 310, std_dev: 0.5, user_rating: null },
+            { id: 7007, title: "Amélie (2001)", genres: "Comedy|Romance", category: "World Cinema", avg_rating: 4.5, rating_count: 430, std_dev: 0.6, user_rating: null },
+            { id: 7008, title: "Train to Busan (2016)", genres: "Action|Horror|Thriller", category: "World Cinema", avg_rating: 4.4, rating_count: 380, std_dev: 0.7, user_rating: null },
+            { id: 7009, title: "Roma (2018)", genres: "Drama", category: "World Cinema", avg_rating: 4.3, rating_count: 300, std_dev: 0.8, user_rating: null },
+            { id: 7010, title: "Crouching Tiger, Hidden Dragon (2000)", genres: "Action|Adventure|Fantasy", category: "World Cinema", avg_rating: 4.4, rating_count: 350, std_dev: 0.7, user_rating: null },
+            { id: 7011, title: "The Intouchables (2011)", genres: "Biography|Comedy|Drama", category: "World Cinema", avg_rating: 4.7, rating_count: 410, std_dev: 0.4, user_rating: null },
+            { id: 7012, title: "Ran (1985)", genres: "Action|Drama|War", category: "World Cinema", avg_rating: 4.6, rating_count: 240, std_dev: 0.5, user_rating: null },
+            { id: 7013, title: "Infernal Affairs (2002)", genres: "Crime|Drama|Thriller", category: "World Cinema", avg_rating: 4.5, rating_count: 270, std_dev: 0.6, user_rating: null },
+            
+            // --- ANIME ---
+            { id: 6001, title: "Spirited Away (2001)", genres: "Animation|Adventure|Fantasy", category: "Anime", avg_rating: 4.8, rating_count: 420, std_dev: 0.4, user_rating: null },
+            { id: 6002, title: "Your Name (2016)", genres: "Animation|Drama|Fantasy", category: "Anime", avg_rating: 4.7, rating_count: 390, std_dev: 0.5, user_rating: null },
+            { id: 6022, title: "Attack on Titan (2013)", genres: "Animation|Action|Fantasy", category: "Anime", avg_rating: 4.8, rating_count: 500, std_dev: 0.4, user_rating: null },
+            { id: 6003, title: "My Neighbor Totoro (1988)", genres: "Animation|Family|Fantasy", category: "Anime", avg_rating: 4.5, rating_count: 350, std_dev: 0.5, user_rating: null },
+            { id: 6004, title: "Princess Mononoke (1997)", genres: "Animation|Action|Adventure", category: "Anime", avg_rating: 4.6, rating_count: 380, std_dev: 0.6, user_rating: null },
+            { id: 6005, title: "Howl's Moving Castle (2004)", genres: "Animation|Adventure|Family", category: "Anime", avg_rating: 4.6, rating_count: 360, std_dev: 0.5, user_rating: null },
+            { id: 6006, title: "Akira (1988)", genres: "Animation|Action|Sci-Fi", category: "Anime", avg_rating: 4.4, rating_count: 310, std_dev: 0.8, user_rating: null },
+            { id: 6007, title: "Ghost in the Shell (1995)", genres: "Animation|Action|Sci-Fi", category: "Anime", avg_rating: 4.5, rating_count: 330, std_dev: 0.7, user_rating: null },
+            { id: 6008, title: "Grave of the Fireflies (1988)", genres: "Animation|Drama|War", category: "Anime", avg_rating: 4.7, rating_count: 290, std_dev: 0.4, user_rating: null },
+            { id: 6009, title: "Cowboy Bebop: The Movie (2001)", genres: "Animation|Action|Sci-Fi", category: "Anime", avg_rating: 4.4, rating_count: 260, std_dev: 0.6, user_rating: null },
+            { id: 6010, title: "Perfect Blue (1997)", genres: "Animation|Mystery|Thriller", category: "Anime", avg_rating: 4.5, rating_count: 230, std_dev: 0.6, user_rating: null },
+            { id: 6011, title: "Paprika (2006)", genres: "Animation|Drama|Sci-Fi", category: "Anime", avg_rating: 4.4, rating_count: 220, std_dev: 0.7, user_rating: null },
+            { id: 6012, title: "Wolf Children (2012)", genres: "Animation|Drama|Fantasy", category: "Anime", avg_rating: 4.5, rating_count: 210, std_dev: 0.5, user_rating: null }
+        ];
+
+        // --- 1. STATE MANAGEMENT ---
+        let state = {
+            // Default user set to Guest, bypassing auth
+            user: { name: "Guest User", email: "guest@example.com" },
+            movies: DEMO_DATA, 
+            isLoading: false,
+            error: null,
+            minVotes: 50,
+            activeTab: 'visuals', 
+            searchTerm: '',
+            activeMovie: null,
+            tempRating: 0,
+            feedbackSent: false,
+            selectedCategory: 'All',
+            activeMood: 'All'
+        };
+
+        // --- 2. API CALLS (CONNECTING TO YOUR LOCAL BACKEND) ---
+
+        async function fetchMovies() {
+            state.isLoading = true;
+            render();
+            
+            try {
+                // Attempt to fetch from the local python server we will create
+                const response = await fetch('http://localhost:8080/api/movies');
+                if (!response.ok) throw new Error('Failed to connect to Local Spark Bridge');
+                const data = await response.json();
+                
+                state.movies = data; 
+                state.error = null;
+                state.isLoading = false;
+                showToast("Connected to Local Spark Backend!", "success");
+                render();
+            } catch (err) {
+                console.warn("Backend unreachable, using demo data.", err);
+                // Fallback to demo data if the python script isn't running
+                state.error = null; 
+                state.movies = DEMO_DATA;
+                state.isLoading = false;
+                // Only show error toast if we are already logged in to avoid spamming on load
+                if (state.user) {
+                    showToast("Backend disconnected. Using Demo Data.", "error");
+                }
+                render();
+            }
+        }
+
+        async function submitMovieFeedback() {
+            if (state.tempRating === 0) { showToast("Please select a star rating first.", "error"); return; }
+
+            const movieId = state.activeMovie.id;
+            const rating = state.tempRating;
+
+            try {
+                await fetch('http://localhost:8080/api/rate', {
+                    method: 'POST',
+                    body: JSON.stringify({ movieId: movieId, rating: rating }),
+                    headers: { 'Content-Type': 'application/json' }
+                });
+                
+                // Optimistic UI update
+                state.movies = state.movies.map(m => {
+                    if (m.id === movieId) {
+                        const oldTotal = m.avg_rating * m.rating_count;
+                        const newCount = m.rating_count + 1;
+                        const newAvg = (oldTotal + rating) / newCount;
+                        return { ...m, avg_rating: newAvg, rating_count: newCount, user_rating: rating };
+                    }
+                    return m;
+                });
+                showToast("Rating sent to Spark Backend!", "success");
+
+            } catch (err) {
+                console.error("Error submitting rating:", err);
+                showToast("Could not save to backend. Offline mode.", "error");
+                state.movies = state.movies.map(m => {
+                    if (m.id === movieId) {
+                        m.user_rating = rating;
+                        m.rating_count += 1;
+                    }
+                    return m;
+                });
+            }
+
+            state.activeMovie = state.movies.find(m => m.id === movieId);
+            state.feedbackSent = true;
+            render();
+        }
+
+        function removeMovieRating(movieId) {
+            state.movies = state.movies.map(m => {
+                if (m.id === movieId && m.user_rating !== null) {
+                    const oldTotal = m.avg_rating * m.rating_count;
+                    const newCount = m.rating_count - 1;
+                    const newAvg = newCount > 0 ? (oldTotal - m.user_rating) / newCount : 0;
+                    return { ...m, avg_rating: newAvg, rating_count: Math.max(0, newCount), user_rating: null };
+                }
+                return m;
+            });
+
+            state.activeMovie = null;
+            state.feedbackSent = false;
+            state.tempRating = 0;
+            render();
+        }
+
+        // --- 3. SHARED FILTER LOGIC ---
+        function getFilteredMovies() {
+            return state.movies.filter(m => {
+                const meetsVotes = m.rating_count >= state.minVotes;
+                const meetsCategory = state.selectedCategory === 'All' || m.category === state.selectedCategory;
+                const meetsSearch = !state.searchTerm || m.title.toLowerCase().includes(state.searchTerm.toLowerCase());
+                
+                // Mood Logic
+                let moodMatch = true;
+                if (state.activeMood === 'Sad') moodMatch = m.genres.includes('Drama') || m.genres.includes('Romance');
+                if (state.activeMood === 'Happy') moodMatch = m.genres.includes('Comedy') || m.genres.includes('Animation');
+                if (state.activeMood === 'Excited') moodMatch = m.genres.includes('Action') || m.genres.includes('Adventure');
+                if (state.activeMood === 'Scared') moodMatch = m.genres.includes('Horror') || m.genres.includes('Thriller');
+                if (state.activeMood === 'Brainy') moodMatch = m.genres.includes('Sci-Fi') || m.genres.includes('Documentary') || m.genres.includes('Mystery');
+
+                return meetsVotes && meetsCategory && meetsSearch && moodMatch;
+            });
+        }
+
+        // --- 4. RENDER LOGIC ---
+
+        function render() {
+            const app = document.getElementById('app'); 
+            app.innerHTML = '';
+            
+            // Directly render dashboard, skipping auth check
+            renderDashboard(app);
+            
+            lucide.createIcons();
+            
+            if (state.user && !state.activeMovie && state.activeTab === 'visuals' && !state.isLoading) {
+                setTimeout(drawCharts, 50);
+            }
+        }
+
+        function renderAuthPage(container) {
+            const themeColor = 'purple';
+            const isLoginMode = !state.isRegisterMode;
+
+            container.innerHTML = `
+                <div class="min-h-screen flex items-center justify-center p-4">
+                    <div class="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden border border-slate-100 fade-in">
+                        <div class="p-8 text-center bg-${themeColor}-600 transition-colors duration-300">
+                            <h2 class="text-2xl font-bold text-white mb-1">MovieLens Analytics</h2>
+                            <p class="text-indigo-100 text-sm">Powered by Scala & Spark</p>
+                        </div>
+                        <div class="p-8 space-y-4">
+                            ${!isLoginMode ? `
+                            <div class="fade-in">
+                                <label class="block text-sm font-medium text-slate-700 mb-1">Full Name</label>
+                                <input type="text" id="authName" class="w-full px-4 py-2 border rounded-lg" placeholder="John Doe">
+                            </div>` : ''}
+
+                            <div>
+                                <label class="block text-sm font-medium text-slate-700 mb-1">Email</label>
+                                <input type="email" id="authEmail" class="w-full px-4 py-2 border rounded-lg" placeholder="user@example.com">
+                            </div>
+
+                            <div class="relative">
+                                <label class="block text-sm font-medium text-slate-700 mb-1">Password</label>
+                                <input type="password" id="authPass" class="w-full px-4 py-2 border rounded-lg pr-10" placeholder="••••••••">
+                                <button type="button" id="authPassToggle" onclick="togglePassword('authPass')" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600" aria-label="Toggle password visibility"><i data-lucide="eye" class="w-4 h-4"></i></button>
+                            </div>
+
+                            ${!isLoginMode ? `
+                            <div class="fade-in relative">
+                                <label class="block text-sm font-medium text-slate-700 mb-1">Confirm Password</label>
+                                <input type="password" id="authConfirm" class="w-full px-4 py-2 border rounded-lg pr-10" placeholder="••••••••">
+                                <button type="button" id="authConfirmToggle" onclick="togglePassword('authConfirm')" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600" aria-label="Toggle confirm visibility"><i data-lucide="eye" class="w-4 h-4"></i></button>
+                            </div>` : ''}
+
+                            <div id="authError" class="text-red-500 text-sm hidden">Passwords do not match</div>
+
+                            <button onclick="handleAuthSubmit()" class="w-full bg-${themeColor}-600 hover:bg-${themeColor}-700 text-white py-3 rounded-lg transition-all font-semibold">
+                                ${isLoginMode ? 'Login' : 'Register'}
+                            </button>
+
+                            <div class="mt-6 text-center pt-4 border-t border-slate-100 text-sm text-slate-500">
+                                ${isLoginMode ? "Don't have an account?" : 'Already have an account?'}
+                                <button onclick="toggleAuthMode()" class="ml-2 font-semibold hover:underline text-${themeColor}-600">
+                                    ${isLoginMode ? 'Register' : 'Login'}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>`;
+        }
+
+        function renderDashboard(container) {
+            if (state.isLoading) {
+                container.innerHTML = `<div class="h-screen w-full flex flex-col items-center justify-center bg-slate-50"><div class="loader mb-4"></div><h2 class="text-xl font-bold text-slate-700">Connecting to Local Spark Backend...</h2></div>`;
+                return;
+            }
+
+            // Add Spark UI button at the top
+            const sparkUIButton = `<button onclick="openSparkUI()" class="fixed top-4 right-4 bg-yellow-500 hover:bg-yellow-600 text-white px-4 py-2 rounded-lg shadow-lg z-50 font-semibold flex items-center gap-2"><i data-lucide='server' class='w-5 h-5'></i> Open Spark UI</button>`;
+            container.innerHTML = sparkUIButton;
+
+            const filteredMovies = getFilteredMovies();
+            
+            let mainContentHtml = '';
+            if (state.activeMovie) {
+                mainContentHtml = renderMovieDetails(state.activeMovie);
+            } else {
+                if (state.error) mainContentHtml = `<div class="p-4 text-center text-red-600 bg-red-50 rounded m-4 border border-red-200">${state.error}</div>`;
+                
+                if (state.activeTab === 'charts') {
+                    const topRated = [...filteredMovies].sort((a, b) => b.avg_rating - a.avg_rating).slice(0, 5);
+                    const mostPop = [...filteredMovies].sort((a, b) => b.rating_count - a.rating_count).slice(0, 5);
+                    const controversial = [...filteredMovies].sort((a, b) => (b.std_dev || 0) - (a.std_dev || 0)).slice(0, 5);
+
+                    mainContentHtml += `
+                        <div class="p-8 space-y-8 fade-in">
+                            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                                ${renderTableCard('Top Rated Movies', 'Trending', 'amber', topRated)}
+                                ${renderTableCard('Most Popular Movies', 'Film', 'indigo', mostPop)}
+                            </div>
+                            <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                                <div class="p-4 border-b border-slate-100 bg-red-50/50 flex justify-between items-center">
+                                    <div><div class="font-bold text-red-800 flex items-center gap-2"><i data-lucide="flame" class="w-4 h-4"></i> Most Controversial (Love/Hate)</div><p class="text-xs text-red-600">High Variance (Std Dev) in User Ratings</p></div>
+                                </div>
+                                <div class="overflow-x-auto"><table class="w-full text-left"><thead class="text-xs text-slate-500 uppercase bg-slate-50"><tr><th class="px-6 py-3">Title</th><th class="px-6 py-3 text-right">Rating</th><th class="px-6 py-3 text-right">Variance</th><th class="px-6 py-3 text-center">Action</th></tr></thead><tbody>
+                                    ${controversial.map((m,i) => `<tr onclick="viewMovie(${m.id})" class="border-b hover:bg-red-50 cursor-pointer"><td class="px-6 py-3 text-sm font-medium">${i+1}. ${m.title}</td><td class="px-6 py-3 text-right font-bold">${m.avg_rating}</td><td class="px-6 py-3 text-right text-red-600 font-bold">${m.std_dev || 0}</td><td class="px-6 py-3 text-center text-xs text-slate-400">View</td></tr>`).join('')}
+                                </tbody></table></div>
+                            </div>
+                        </div>`;
+                } else if (state.activeTab === 'visuals') {
+                    // Charts Container - Titles update based on mood
+                    const moodTitle = state.activeMood === 'All' ? 'All Movies' : `${state.activeMood} Movies`;
+                    const topList = [...filteredMovies].sort((a, b) => b.avg_rating - a.avg_rating).slice(0, 10);
+                    
+                    mainContentHtml = `
+                        <div class="p-8 space-y-8 fade-in">
+                            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                                    <h3 class="text-lg font-semibold mb-4 text-slate-800 flex items-center gap-2">
+                                        <i data-lucide="bar-chart-2" class="w-5 h-5 text-indigo-500"></i> Rating Distribution (${moodTitle})
+                                    </h3>
+                                    <div id="rating-histogram" class="w-full h-80"></div>
+                                </div>
+                                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                                    <h3 class="text-lg font-semibold mb-4 text-slate-800 flex items-center gap-2">
+                                        <i data-lucide="scatter-chart" class="w-5 h-5 text-purple-500"></i> Rating vs. Popularity
+                                    </h3>
+                                    <div id="votes-scatter" class="w-full h-80"></div>
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                                    <h3 class="text-lg font-semibold mb-4 text-slate-800 flex items-center gap-2">
+                                        <i data-lucide="pie-chart" class="w-5 h-5 text-emerald-500"></i> Average Rating by Category
+                                    </h3>
+                                    <div id="category-bar" class="w-full h-80"></div>
+                                </div>
+                                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                                    <h3 class="text-lg font-semibold mb-4 text-slate-800 flex items-center gap-2">
+                                        <i data-lucide="bar-chart-4" class="w-5 h-5 text-orange-500"></i> Total Votes by Category
+                                    </h3>
+                                    <div id="category-votes-bar" class="w-full h-80"></div>
+                                </div>
+                            </div>
+                            
+                            <!-- TOP LIST FOR THIS MOOD -->
+                            <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                                <div class="p-4 border-b border-slate-100 bg-indigo-50 flex justify-between items-center">
+                                    <div class="font-bold text-indigo-800">Top 10 ${moodTitle}</div>
+                                </div>
+                                <div class="overflow-x-auto">
+                                    <table class="w-full text-left text-sm">
+                                        <thead class="bg-slate-50 text-xs text-slate-500 uppercase border-b">
+                                            <tr>
+                                                <th class="p-3">Title</th>
+                                                <th class="p-3">Category</th>
+                                                <th class="p-3 text-right">Votes</th> <!-- Added -->
+                                                <th class="p-3 text-right">Rating</th>
+                                                <th class="p-3 text-center">Action</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            ${topList.map((m, i) => `
+                                                <tr onclick="viewMovie(${m.id})" class="border-b hover:bg-slate-50 cursor-pointer">
+                                                    <td class="p-3 font-medium text-slate-900">${i + 1}. ${m.title}</td>
+                                                    <td class="p-3 text-slate-500">${m.category}</td>
+                                                    <td class="p-3 text-right text-slate-500">${m.rating_count}</td>
+                                                    <td class="p-3 text-right font-bold text-indigo-600">${m.avg_rating.toFixed(2)}</td>
+                                                    <td class="p-3 text-center">
+                                                        <span class="bg-slate-100 px-2 py-1 rounded text-xs text-slate-500 group-hover:bg-indigo-100">View</span>
+                                                    </td>
+                                                </tr>
+                                            `).join('')}
+                                            ${topList.length === 0 ? '<tr><td colspan="4" class="p-4 text-center text-slate-500">No movies found for this mood.</td></tr>' : ''}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>`;
+                } else if (state.activeTab === 'search') {
+                    const searchResults = state.searchTerm ? state.movies.filter(m => m.title.toLowerCase().includes(state.searchTerm.toLowerCase())) : [];
+                    mainContentHtml = `<div class="p-8 max-w-2xl mx-auto fade-in"><div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200"><h3 class="text-lg font-semibold mb-4">Search</h3><input type="text" id="searchInput" value="${state.searchTerm}" oninput="updateSearch(this.value)" placeholder="Search..." class="w-full px-4 py-2 border rounded-lg mb-4" autofocus><div id="searchResultsArea" class="space-y-2">${state.searchTerm ? (searchResults.length > 0 ? searchResults.map(m => renderSearchItem(m)).join('') : '<div class="text-center py-4">No results</div>') : '<div class="text-center py-4 text-slate-400">Type to search...</div>'}</div></div></div>`;
+                } else if (state.activeTab === 'data') {
+                    mainContentHtml = `<div class="p-8">${renderRawDataTable(filteredMovies)}</div>`;
+                }
+            }
+
+            const moodBar = !state.activeMovie ? `
+                <div class="bg-white border-b border-slate-200 p-4 flex items-center gap-4 overflow-x-auto no-scrollbar">
+                     <span class="text-sm font-semibold text-slate-500 whitespace-nowrap">Explore by Mood:</span>
+                     <div class="flex gap-2">
+                       ${['All 🍿', 'Happy 🤣', 'Sad 😢', 'Excited 🏎️', 'Scared 😨', 'Brainy 🧠'].map(m => {
+                           const [label, icon] = m.split(' ');
+                           const isActive = state.activeMood === label;
+                           return `<button onclick="updateMood('${label}')" class="flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all ${isActive ? 'bg-indigo-600 text-white shadow scale-105' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}"><span>${icon}</span><span>${label}</span></button>`
+                       }).join('')}
+                     </div>
+                </div>` : '';
+
+            const tabNavHtml = state.activeMovie ? '' : `
+                <div class="flex border-b border-slate-200 bg-white px-6">
+                    <button onclick="switchTab('visuals')" class="px-4 py-3 text-sm font-medium border-b-2 transition-colors ${state.activeTab === 'visuals' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500 hover:text-slate-700'}">📊 Visuals</button>
+                    <button onclick="switchTab('charts')" class="px-4 py-3 text-sm font-medium border-b-2 transition-colors ${state.activeTab === 'charts' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500 hover:text-slate-700'}">🏆 Charts</button>
+                    <button onclick="switchTab('search')" class="px-4 py-3 text-sm font-medium border-b-2 transition-colors ${state.activeTab === 'search' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500 hover:text-slate-700'}">🔍 Search</button>
+                    <button onclick="switchTab('data')" class="px-4 py-3 text-sm font-medium border-b-2 transition-colors ${state.activeTab === 'data' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500 hover:text-slate-700'}">
+                        <span class="flex items-center gap-1">
+                            <i data-lucide="database" class="w-4 h-4"></i> Raw Data
+                        </span>
+                    </button>
+                </div>
+            `;
+
+            container.innerHTML = `
+                <div class="flex h-screen bg-slate-50 font-sans text-slate-800 overflow-hidden">
+                    <aside class="w-80 bg-white border-r border-slate-200 flex flex-col shadow-sm z-10 hidden md:flex">
+                        <div class="p-6 border-b border-slate-100"><h2 class="text-xl font-bold text-indigo-600">MovieLens Analytics</h2><p class="text-xs text-slate-500">Scala Spark Backend</p></div>
+                        <div class="p-6 flex-1 space-y-6">
+                            <div class="bg-slate-900 p-4 rounded-xl text-white shadow-lg">
+                                <div class="font-semibold text-xs uppercase tracking-wider text-indigo-300 mb-2">System Monitor</div>
+                                <div class="text-xs text-slate-300 mb-3">Spark UI - Real-time Movie Rating Analysis</div>
+                                
+                                <!-- UPDATED: Opens real Localhost Spark UI -->
+                                <button onclick="openSparkUI()" class="block w-full py-2 bg-indigo-500 hover:bg-indigo-600 text-center rounded text-sm font-bold transition-all">🔥 Open Spark UI</button>
+                                
+                                <div class="text-xs text-slate-400 mt-2">Connecting to localhost:4040</div>
+                            </div>
+                            <div><label class="block text-sm font-semibold mb-2">Min Votes: ${state.minVotes}</label><input type="range" min="0" max="1000" value="${state.minVotes}" oninput="updateMinVotes(this.value)" class="w-full h-2 bg-slate-200 rounded-lg accent-indigo-600"></div>
+                        </div>
+                        <!-- Removed Logout Button -->
+                    </aside>
+                    <main class="flex-1 flex flex-col overflow-hidden">
+                        <header class="bg-white border-b border-slate-200 p-6 flex justify-between items-center">
+                            <div class="flex items-center gap-4">
+                                ${state.activeMovie ? `<button onclick="closeMovie()" class="flex items-center gap-2 text-slate-500"><i data-lucide="arrow-left"></i> Back</button>` : ''}
+                                <h1 class="text-2xl font-bold text-slate-800">${state.activeMovie ? 'Details' : 'Dashboard'}</h1>
+                            </div>
+                            <select onchange="updateCategory(this.value)" class="bg-white border border-slate-200 text-sm rounded-lg px-3 py-2 outline-none">
+                                <option value="All">All Categories</option>
+                                <option value="Hollywood">Hollywood</option>
+                                <option value="Bollywood">Bollywood</option>
+                                <option value="Anime">Anime</option>
+                                <option value="World Cinema">World Cinema</option>
+                            </select>
+                        </header>
+                        ${moodBar}
+                        ${tabNavHtml}
+                        <div class="flex-1 overflow-auto bg-slate-50">${mainContentHtml}</div>
+                    </main>
+                </div>`;
+        }
+
+        // --- 5. HELPERS ---
+        function drawCharts() {
+            if (!document.getElementById('rating-histogram')) return;
+
+            const data = getFilteredMovies();
+            
+            if (data.length === 0) {
+                document.getElementById('rating-histogram').innerHTML = '<p class="text-center text-slate-400 pt-10">No movies found for this mood.</p>';
+                return;
+            }
+
+            Plotly.newPlot('rating-histogram', [{ x: data.map(m => m.avg_rating), type: 'histogram', marker: { color: '#6366f1' } }], { margin: { t: 20, b: 40, l: 40, r: 20 }, xaxis: { title: 'Rating' } }, { responsive: true, displayModeBar: false });
+            
+            Plotly.newPlot('votes-scatter', [{ x: data.map(m => m.rating_count), y: data.map(m => m.avg_rating), mode: 'markers', type: 'scatter', text: data.map(m => m.title), marker: { size: 10, color: data.map(m => m.avg_rating), colorscale: 'Viridis' } }], { margin: { t: 20, b: 40, l: 40, r: 20 }, xaxis: { title: 'Votes' }, yaxis: { title: 'Rating' } }, { responsive: true, displayModeBar: false });
+            
+            const catStats = {};
+            data.forEach(m => { if(!catStats[m.category]) catStats[m.category] = {sum:0, count:0}; catStats[m.category].sum+=m.avg_rating; catStats[m.category].count++; });
+            const cats = Object.keys(catStats);
+            Plotly.newPlot('category-bar', [{ x: cats, y: cats.map(c => catStats[c].sum/catStats[c].count), type: 'bar', marker: { color: ['#f59e0b', '#10b981', '#3b82f6', '#8b5cf6'] } }], { margin: { t: 20, b: 40, l: 40, r: 20 }, yaxis: { range: [0, 5], title: 'Avg' } }, { responsive: true, displayModeBar: false });
+        
+            const catVotes = {};
+            data.forEach(m => { 
+                if(!catVotes[m.category]) catVotes[m.category] = 0; 
+                catVotes[m.category] += m.rating_count; 
+            });
+            const catsV = Object.keys(catVotes);
+            Plotly.newPlot('category-votes-bar', [{ x: catsV, y: catsV.map(c => catVotes[c]), type: 'bar', marker: { color: ['#ef4444', '#f59e0b', '#10b981', '#3b82f6'] } }], { margin: { t: 20, b: 40, l: 40, r: 20 }, yaxis: { title: 'Total Votes' } }, { responsive: true, displayModeBar: false });
+        }
+
+        function renderTableCard(title, icon, color, data) {
+            const rows = data.map((m, i) => `<tr onclick="viewMovie(${m.id})" class="border-b border-slate-50 hover:bg-indigo-50 cursor-pointer"><td class="px-6 py-3 text-sm font-medium">${i+1}. ${m.title}</td><td class="px-6 py-3 text-sm text-slate-500">${m.category}</td><td class="px-6 py-3 text-right text-sm font-bold text-${color}-600">${m.avg_rating.toFixed(2)}</td></tr>`).join('');
+            return `<div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden"><div class="p-4 border-b font-bold text-${color}-800">${title}</div><table class="w-full text-left"><tbody>${rows || '<tr><td class="p-4 text-center">No Data</td></tr>'}</tbody></table></div>`;
+        }
+        function renderSearchItem(m) { return `<div onclick="viewMovie(${m.id})" class="p-4 border rounded-lg hover:bg-indigo-50 cursor-pointer flex justify-between bg-white mb-2"><div><div class="font-bold">${m.title}</div><div class="text-xs text-slate-500">${m.category}</div></div><div class="font-bold text-amber-500">${m.avg_rating}★</div></div>`; }
+        
+        function renderRawDataTable(data) {
+            const rows = data.map(m => `
+                <tr onclick="viewMovie(${m.id})" class="border-b hover:bg-slate-50 cursor-pointer transition-colors group">
+                    <td class="p-3 text-xs text-slate-500">${m.id}</td>
+                    <td class="p-3 font-medium text-slate-900 group-hover:text-indigo-600">${m.title}</td>
+                    <td class="p-3"><span class="text-xs bg-slate-100 text-slate-600 px-2 py-1 rounded border border-slate-200">${m.category}</span></td>
+                    <td class="p-3 font-bold text-slate-700">${m.avg_rating}</td>
+                    <td class="p-3 text-slate-500">${m.rating_count}</td>
+                    <td class="p-3 text-center">
+                        <button class="text-xs font-semibold text-indigo-600 bg-indigo-50 px-3 py-1 rounded hover:bg-indigo-100 transition-colors">Rate</button>
+                    </td>
+                </tr>
+            `).join('');
+
+            return `
+                <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden fade-in">
+                    <div class="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
+                        <div class="font-bold text-slate-700 flex items-center gap-2">
+                            <i data-lucide="database" class="w-4 h-4"></i> Complete Dataset
+                        </div>
+                        <div class="text-xs text-slate-500">Click row to rate</div>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-sm">
+                            <thead class="bg-slate-100 text-xs text-slate-500 uppercase border-b">
+                                <tr>
+                                    <th class="p-3">ID</th>
+                                    <th class="p-3">Title</th>
+                                    <th class="p-3">Cat</th>
+                                    <th class="p-3">Rating</th>
+                                    <th class="p-3">Votes</th>
+                                    <th class="p-3 text-center">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>${rows}</tbody>
+                        </table>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderMovieDetails(m) { 
+            let starsHtml = '';
+            for (let i = 1; i <= 5; i++) {
+                const currentRating = state.feedbackSent ? m.user_rating : state.tempRating;
+                const isFilled = i <= (currentRating || 0);
+                const colorClass = isFilled ? 'fill-yellow-400 text-yellow-400' : 'text-slate-200 fill-slate-50';
+                const onClick = state.feedbackSent ? '' : `onclick="setTempRating(${i})"`;
+                starsHtml += `<button ${onClick} class="focus:outline-none hover:scale-110 p-1 transition-transform"><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-star w-8 h-8 ${colorClass}"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></button>`;
+            }
+            return `<div class="max-w-4xl mx-auto p-8 fade-in"><div class="bg-white rounded-2xl shadow-sm overflow-hidden"><div class="h-32 bg-gradient-to-r from-indigo-600 to-purple-600 flex items-center px-8 text-white text-3xl font-bold">${m.title}</div><div class="p-8 grid grid-cols-3 gap-8"><div class="col-span-2 space-y-4"><p class="text-slate-600">Category: <strong>${m.category}</strong>. Genres: ${m.genres}. Rating: ${m.avg_rating} (${m.rating_count} votes).</p><div class="text-sm text-slate-500 bg-slate-100 p-4 rounded-lg mt-4"><strong>About this movie:</strong> ${m.title} is a ${m.genres.replace(/\|/g, ', ')} movie released in ${m.title.match(/\d{4}/) || 'Unknown Year'}. It is classified under ${m.category} cinema.</div></div><div class="bg-slate-50 p-6 rounded-xl flex flex-col items-center"><h3 class="font-bold mb-4">Your Rating</h3><div class="flex gap-1 mb-4">${starsHtml}</div>${state.feedbackSent ? `<div class="text-green-600 font-bold">✓ Submitted</div><div class="mt-4 flex gap-2"><button onclick="closeMovie()" class="text-sm bg-slate-100 px-4 py-2 rounded hover:bg-slate-200">Back</button><button onclick="removeMovieRating(${m.id})" class="text-sm bg-red-100 text-red-600 px-4 py-2 rounded hover:bg-red-200">Remove Rating</button></div>` : '<button onclick="submitMovieFeedback()" class="bg-indigo-600 text-white px-4 py-2 rounded shadow">Submit</button>'}</div></div></div></div>`; 
+        }
+
+        function updateMinVotes(v) { state.minVotes = parseInt(v); render(); }
+        function updateCategory(v) { state.selectedCategory = v; render(); }
+        function updateMood(m) { state.activeMood = m; state.activeTab = 'visuals'; render(); }
+        function switchTab(t) { state.activeTab = t; render(); }
+        
+        // MODIFIED: Fluent typing support (updates DOM directly without full re-render)
+        function updateSearch(v) { 
+            state.searchTerm = v; 
+            const container = document.getElementById('searchResultsArea');
+            if (container) {
+                const searchResults = state.searchTerm ? state.movies.filter(m => m.title.toLowerCase().includes(state.searchTerm.toLowerCase())) : [];
+                container.innerHTML = state.searchTerm ? (searchResults.length > 0 ? searchResults.map(m => renderSearchItem(m)).join('') : '<div class="text-center py-4">No results</div>') : '<div class="text-center py-4 text-slate-400">Type to search...</div>';
+            } else {
+                render(); 
+            }
+        }
+
+        function viewMovie(id) { state.activeMovie = state.movies.find(m => m.id === id); state.tempRating = state.activeMovie.user_rating || 0; state.feedbackSent = !!state.activeMovie.user_rating; render(); }
+        function closeMovie() { state.activeMovie = null; state.feedbackSent = false; state.tempRating = 0; render(); }
+        function setTempRating(r) { state.tempRating = r; render(); }
+        
+        // UPDATED: Now points to REAL local spark backend on port 4040
+        function openSparkUI() {
+            window.open('http://Aldan:4040', '_blank');
+        }
+        
+        render();
+    </script>
+</body>
+</html>
